@@ -12,10 +12,9 @@ Tu n'as pas de Mac : GitHub compile l'appli pour toi et te donne le fichier `.ip
 
 Si la compilation échoue (croix rouge) : ouvre le job `build`, cherche `error:` dans « Search logs » et envoie-moi les lignes.
 
-## 2. Mettre à jour l'appli (ajout de l'onglet Compte)
+## 2. Mettre à jour le code iOS
 
-Dans le dépôt, ouvre le dossier **ObjectifPrix**, puis « Add file > Upload files », et glisse les 6 fichiers du dossier `a-envoyer` :
-`AccountView.swift`, `Sync.swift` (nouveaux) et `Models.swift`, `Store.swift`, `RootView.swift`, `ObjectifPrixApp.swift` (remplacés). Clique sur « Commit changes » : une nouvelle compilation démarre, puis réinstalle le nouvel `.ipa` avec AltStore.
+Le code iOS est dans le dossier [`ObjectifPrix/`](ObjectifPrix/). Pour modifier l’application, remplace ou ajoute les fichiers Swift concernés dans ce dossier puis enregistre les changements sur GitHub. Le workflow **Construire l’IPA** démarre automatiquement ; télécharge son artefact `ObjectifPrix-ipa` et installe le nouvel IPA avec AltStore.
 
 ## 3. Synchroniser iPhone et PC (onglet Compte)
 
@@ -23,7 +22,7 @@ Il faut faire ça une seule fois sur chaque appareil :
 
 1. Onglet **Compte** (iPhone) ou « Compte » en bas de la barre latérale (PC).
 2. Touche « Créer mon jeton GitHub » : GitHub ouvre la page de création d'un jeton déjà réglé sur la permission « gist ».
-3. Mets **No expiration** dans Expiration, puis « Generate token » tout en bas.
+3. Choisis une durée d’expiration adaptée, puis « Generate token » tout en bas. Le jeton donne accès à tes gists : garde-le privé et renouvelle-le quand il expire.
 4. Copie le jeton (il commence par `ghp_`), colle-le dans l'appli et touche « Se connecter ».
 
 Utilise le même compte GitHub sur les deux appareils : le premier crée le fichier en ligne, le second le retrouve tout seul.
@@ -41,4 +40,9 @@ Utilise le même compte GitHub sur les deux appareils : le premier crée le fich
 
 ## 5. Version Linux
 
-Dans **Réglages** de l'application Linux, tu peux maintenant exporter une sauvegarde complète en JSON, restaurer cette sauvegarde ou exporter tes objectifs en CSV pour les ouvrir dans un tableur. Avant chaque enregistrement, l'application conserve aussi la version précédente dans `~/.config/objectif-prix/data.json.bak` et tente de la récupérer si le fichier principal est illisible.
+Le tableau de bord affiche maintenant les chiffres clés de tous tes objectifs. Dans la barre latérale, recherche un produit par son nom ou son lien, puis filtre les objectifs en cours ou déjà atteints. Raccourcis : `Ctrl+F` pour chercher, `Ctrl+N` pour créer un objectif, `Ctrl+R` pour actualiser son prix.
+
+Dans **Réglages**, tu peux exporter une sauvegarde complète en JSON, la restaurer ou exporter tes objectifs en CSV pour les ouvrir dans un tableur. Avant chaque enregistrement, l'application conserve aussi la version précédente dans `~/.config/objectif-prix/data.json.bak` et tente de la récupérer si le fichier principal est illisible.
+
+
+Pour retrouver les fichiers du projet et accéder rapidement aux téléchargements, commence par le [README du dépôt](README.md).
