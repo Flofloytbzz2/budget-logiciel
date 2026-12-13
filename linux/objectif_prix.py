@@ -25,6 +25,7 @@ import os
 import uuid
 import webbrowser
 import tkinter as tk
+from tkinter import ttk
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tkinter import font as tkfont
@@ -37,6 +38,97 @@ from tkinter import filedialog, messagebox
 DATA_DIR = Path.home() / ".config" / "objectif-prix"
 DATA_FILE = DATA_DIR / "data.json"
 ACCOUNT_FILE = DATA_DIR / "account.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
+
+CURRENCIES = ["EUR", "USD", "GBP", "CAD", "CHF", "AUD", "JPY", "SEK", "NOK", "DKK",
+              "PLN", "CZK", "MXN", "BRL", "INR", "CNY"]
+CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "CAD": "CA$", "CHF": "CHF",
+                    "AUD": "A$", "JPY": "¥", "SEK": "kr", "NOK": "kr", "DKK": "kr",
+                    "PLN": "zł", "CZK": "Kč", "MXN": "MX$", "BRL": "R$", "INR": "₹", "CNY": "¥"}
+CURRENCY_OPTIONS = [f"{code}  ({CURRENCY_SYMBOLS[code]})" for code in CURRENCIES]
+DEFAULT_APP_SETTINGS = {
+    "theme": "night", "accent": "", "font_style": "rounded", "font_scale": 1.0,
+    "compact": False, "default_currency": "EUR", "refresh_hours": 24,
+    "notifications": True, "confetti": True, "animations": True,
+    "confirm_delete": True, "sort": "added", "number_format": "fr", "date_format": "dmy",
+}
+APP_SETTINGS = dict(DEFAULT_APP_SETTINGS)
+
+THEMES = {
+    "night": {"bg": "#0A0E1A", "panel": "#121829", "panel2": "#1A2340", "input": "#0D1322",
+              "border": "#26304F", "text": "#EAF0FF", "muted": "#8390B0", "accent": "#2DE2B1",
+              "secondary": "#7C5CFF", "gold": "#FFC857", "bad": "#FF5C7A", "on": "#04281F"},
+    "ocean": {"bg": "#06121F", "panel": "#0C1D31", "panel2": "#12294A", "input": "#08182A",
+              "border": "#1E3A5F", "text": "#E8F4FF", "muted": "#7FA0BF", "accent": "#38BDF8",
+              "secondary": "#6366F1", "gold": "#FFC857", "bad": "#FF6B81", "on": "#03233A"},
+    "aurora": {"bg": "#0B0A1E", "panel": "#151233", "panel2": "#201B4A", "input": "#0F0D28",
+               "border": "#31296B", "text": "#F1EEFF", "muted": "#9A93C8", "accent": "#C084FC",
+               "secondary": "#2DE2B1", "gold": "#FFC857", "bad": "#FF5C7A", "on": "#2A0F45"},
+    "forest": {"bg": "#08130E", "panel": "#0F2018", "panel2": "#16301F", "input": "#0B1913",
+               "border": "#244632", "text": "#E8F7EE", "muted": "#7FA690", "accent": "#4ADE80",
+               "secondary": "#A3E635", "gold": "#FFC857", "bad": "#FF6B6B", "on": "#052E16"},
+    "ember": {"bg": "#160A08", "panel": "#221210", "panel2": "#341A16", "input": "#1A0E0B",
+              "border": "#4A2620", "text": "#FFEFE8", "muted": "#B58B80", "accent": "#FB923C",
+              "secondary": "#F43F5E", "gold": "#FFD166", "bad": "#FF5C7A", "on": "#2B1200"},
+    "amoled": {"bg": "#000000", "panel": "#0A0A0A", "panel2": "#151515", "input": "#0A0A0A",
+               "border": "#262626", "text": "#FFFFFF", "muted": "#8A8A8A", "accent": "#2DE2B1",
+               "secondary": "#7C5CFF", "gold": "#FFC857", "bad": "#FF5C7A", "on": "#04281F"},
+    "light": {"bg": "#F3F5FA", "panel": "#FFFFFF", "panel2": "#E8ECF6", "input": "#F0F3FA",
+              "border": "#D5DBEA", "text": "#0F172A", "muted": "#5B6784", "accent": "#0EA37F",
+              "secondary": "#6D4AFF", "gold": "#D99A00", "bad": "#E11D48", "on": "#FFFFFF"},
+}
+
+
+def load_app_settings():
+    settings = dict(DEFAULT_APP_SETTINGS)
+    try:
+        raw = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            settings.update({key: value for key, value in raw.items() if key in settings})
+    except (OSError, ValueError):
+        pass
+    if settings["theme"] not in THEMES:
+        settings["theme"] = "night"
+    if settings["default_currency"] not in CURRENCIES:
+        settings["default_currency"] = "EUR"
+    if settings["refresh_hours"] not in (0, 6, 12, 24, 48):
+        settings["refresh_hours"] = 24
+    if settings["sort"] not in ("added", "progress", "remaining", "price", "name"):
+        settings["sort"] = "added"
+    if settings["font_style"] not in ("rounded", "standard", "serif", "mono"):
+        settings["font_style"] = "rounded"
+    if not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(settings.get("accent") or "")):
+        settings["accent"] = ""
+    if settings.get("number_format") not in ("fr", "en"):
+        settings["number_format"] = "fr"
+    if settings.get("date_format") not in ("dmy", "mdy", "ymd"):
+        settings["date_format"] = "dmy"
+    for key in ("compact", "notifications", "confetti", "animations", "confirm_delete"):
+        settings[key] = bool(settings.get(key, DEFAULT_APP_SETTINGS[key]))
+    try:
+        settings["font_scale"] = min(max(float(settings["font_scale"]), 0.85), 1.4)
+    except (TypeError, ValueError):
+        settings["font_scale"] = 1.0
+    return settings
+
+
+def save_app_settings():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(APP_SETTINGS, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(SETTINGS_FILE)
+
+
+def apply_palette(theme, accent_hex=""):
+    global BG, PANEL, PANEL2, INPUT, BORDER, TEXT, MUTED, ACCENT, ACCENT2, GOOD, BAD, GOLD, ON_ACCENT
+    palette = THEMES.get(theme, THEMES["night"])
+    BG, PANEL, PANEL2, INPUT = palette["bg"], palette["panel"], palette["panel2"], palette["input"]
+    BORDER, TEXT, MUTED = palette["border"], palette["text"], palette["muted"]
+    ACCENT = accent_hex if re.fullmatch(r"#[0-9A-Fa-f]{6}", accent_hex or "") else palette["accent"]
+    ACCENT2, GOLD, BAD = palette["secondary"], palette["gold"], palette["bad"]
+    GOOD = ACCENT
+    rgb = [int(ACCENT[i:i + 2], 16) for i in (1, 3, 5)]
+    ON_ACCENT = "#07110F" if sum(rgb) > 390 else "#FFFFFF"
 
 # Synchronisation iPhone <-> PC : un « gist » secret dans ton compte GitHub
 GITHUB_API = "https://api.github.com"
@@ -99,7 +191,9 @@ ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
 def to_float(txt):
     """Convertit '1 299,99', '1299.99' ou '1.299,99' en float."""
     txt = str(txt).strip()
-    for ch in (" ", "\xa0", " ", "€", "EUR"):
+    for code in CURRENCIES:
+        txt = txt.replace(code, "").replace(code.lower(), "")
+    for ch in (" ", "\xa0", " ", "€", "$", "£", "¥", "₹", "zł", "Kč"):
         txt = txt.replace(ch, "")
     if "," in txt and "." in txt:
         if txt.rfind(",") > txt.rfind("."):
@@ -250,11 +344,12 @@ def now_iso():
     return datetime.now().isoformat(timespec="seconds")
 
 
-def new_goal(name="", url="", monthly=0.0, alert_below=0.0):
+def new_goal(name="", url="", monthly=0.0, alert_below=0.0, currency=None):
     return {
         "id": str(uuid.uuid4()),
         "name": name,
         "url": url,
+        "currency": currency if currency in CURRENCIES else APP_SETTINGS["default_currency"],
         "price": None,
         "saved": 0.0,
         "monthly": monthly,
@@ -293,12 +388,15 @@ def _read_data():
                 continue
             base = new_goal()
             base.update(g)
+            if base.get("currency") not in CURRENCIES:
+                base["currency"] = "EUR"
             data["goals"].append(base)
         return data
 
     # Migration depuis la version 1 (un seul objectif)
     if raw.get("name") or raw.get("url") or raw.get("saved"):
         g = new_goal(raw.get("name", ""), raw.get("url", ""))
+        g["currency"] = "EUR"
         g["price"] = raw.get("price")
         g["saved"] = float(raw.get("saved") or 0)
         g["last_check"] = raw.get("last_check")
@@ -425,6 +523,7 @@ def goal_to_wire(g):
         "saved": g["saved"],
         "monthly": g["monthly"],
         "alertBelow": g["alert_below"],
+        "currency": g.get("currency", "EUR"),
         "lastCheck": local_to_utc(g.get("last_check")),
         "history": [{"t": day_to_utc(h["date"]), "price": h["price"]} for h in g["history"]],
         "log": [{"t": local_to_utc(e["ts"]) or utc_now(), "amount": e["amount"], "note": e.get("note") or ""}
@@ -441,6 +540,8 @@ def goal_from_wire(w):
     g["id"] = str(uuid.UUID(str(w["id"])))
     g["price"] = None if w.get("price") is None else float(w["price"])
     g["saved"] = float(w.get("saved") or 0)
+    currency = str(w.get("currency") or "EUR").upper()
+    g["currency"] = currency if currency in CURRENCIES else "EUR"
     g["last_check"] = utc_to_local(w.get("lastCheck"))
     hist = []
     for h in w.get("history") or []:
@@ -579,18 +680,45 @@ class GistClient:
 # Calculs et mise en forme
 # ----------------------------------------------------------------------------
 
+def fmt_money(x, currency=None):
+    currency = currency if currency in CURRENCIES else APP_SETTINGS["default_currency"]
+    number = f"{x:,.2f}"
+    if APP_SETTINGS.get("number_format", "fr") == "fr":
+        number = number.replace(",", " ").replace(".", ",")
+    symbol = CURRENCY_SYMBOLS.get(currency, currency)
+    if currency == "EUR":
+        return f"{number} {symbol}"
+    return f"{number} {symbol}"
+
+
 def fmt_eur(x):
-    s = f"{x:,.2f}".replace(",", " ").replace(".", ",")
-    return f"{s} €"
+    """Compatibilité pour les montants globaux (devise par défaut)."""
+    return fmt_money(x, APP_SETTINGS["default_currency"])
 
 
-def fmt_axis(v, spread):
-    s = f"{v:.0f}" if spread > 8 else f"{v:.2f}".replace(".", ",")
-    return f"{s} €"
+def fmt_axis(v, spread, currency=None):
+    s = f"{v:.0f}" if spread > 8 else f"{v:.2f}"
+    if APP_SETTINGS.get("number_format", "fr") == "fr":
+        s = s.replace(".", ",")
+    return f"{s} {CURRENCY_SYMBOLS.get(currency or APP_SETTINGS['default_currency'], currency or APP_SETTINGS['default_currency'])}"
 
 
 def fmt_num(x):
-    return ("%g" % x).replace(".", ",")
+    s = "%g" % x
+    return s.replace(".", ",") if APP_SETTINGS.get("number_format", "fr") == "fr" else s
+
+
+def fmt_date(value, with_time=False, short=False):
+    if isinstance(value, str):
+        value = parse_dt(value)
+    if value is None:
+        return ""
+    style = APP_SETTINGS.get("date_format", "dmy")
+    pattern = {"mdy": "%m/%d/%Y", "ymd": "%Y-%m-%d"}.get(style, "%d/%m/%Y")
+    if short:
+        pattern = {"mdy": "%m/%d", "ymd": "%Y-%m-%d"}.get(style, "%d/%m")
+    text = value.strftime(pattern)
+    return text + value.strftime(" à %H:%M") if with_time else text
 
 
 def parse_optional(txt):
@@ -620,7 +748,7 @@ def estimate(g, remaining):
         return "—", "Fixe une épargne mensuelle"
     months = remaining / monthly
     d = date.today() + timedelta(days=round(months * 30.44))
-    return f"{MONTHS[d.month - 1]} {d.year}", f"{math.ceil(months)} mois à {fmt_eur(monthly)}/mois"
+    return f"{MONTHS[d.month - 1]} {d.year}", f"{math.ceil(months)} mois à {fmt_money(monthly, g.get('currency'))}/mois"
 
 
 def variation(g):
@@ -636,7 +764,11 @@ def variation(g):
         if abs(diff) < 0.005:
             return "Stable", MUTED
         arrow = "▼" if diff < 0 else "▲"
-        return f"{arrow} {fmt_eur(abs(diff))} depuis le {d}", (GOOD if diff < 0 else BAD)
+        try:
+            d = fmt_date(datetime.combine(date.fromisoformat(h[-2]["date"]), datetime.min.time()), short=True)
+        except ValueError:
+            d = "?"
+        return f"{arrow} {fmt_money(abs(diff), g.get('currency'))} depuis le {d}", (GOOD if diff < 0 else BAD)
     return "Premier relevé", MUTED
 
 
@@ -648,6 +780,8 @@ def blend(c1, c2, t):
 
 
 def notify(title, body):
+    if not APP_SETTINGS.get("notifications", True):
+        return
     exe = shutil.which("notify-send")
     if not exe:
         return
@@ -783,12 +917,26 @@ class FormDialog(tk.Toplevel):
 
         self.vars = {}
         first = None
-        for key, label, value, hint in fields:
+        style = ttk.Style(self)
+        style.configure("Objective.TCombobox", fieldbackground=INPUT, background=PANEL2,
+                        foreground=TEXT, arrowcolor=ACCENT, padding=7)
+        style.map("Objective.TCombobox", fieldbackground=[("readonly", INPUT)],
+                  foreground=[("readonly", TEXT)])
+        for field in fields:
+            key, label, value, hint = field[:4]
+            options = field[4] if len(field) > 4 else None
             tk.Label(body, text=label.upper(), bg=PANEL, fg=MUTED, font=app.f(8, True)).pack(anchor="w", pady=(14, 4))
             var = tk.StringVar(value=value)
             self.vars[key] = var
-            wrap, entry = app.make_entry(body, var, 11, 46)
-            wrap.pack(fill="x")
+            if options:
+                wrap = tk.Frame(body, bg=BORDER, padx=1, pady=1)
+                wrap.pack(fill="x")
+                entry = ttk.Combobox(wrap, textvariable=var, values=options, state="readonly",
+                                     style="Objective.TCombobox", font=app.f(10))
+                entry.pack(fill="x", ipady=5, padx=2)
+            else:
+                wrap, entry = app.make_entry(body, var, 11, 46)
+                wrap.pack(fill="x")
             if first is None:
                 first = entry
             if hint:
@@ -844,6 +992,9 @@ class FormDialog(tk.Toplevel):
 class App:
     def __init__(self, root, minimized=False):
         self.root = root
+        APP_SETTINGS.clear()
+        APP_SETTINGS.update(load_app_settings())
+        apply_palette(APP_SETTINGS["theme"], APP_SETTINGS.get("accent", ""))
         root.title("Objectif Prix")
         root.configure(bg=BG)
         root.geometry("1180x760")
@@ -900,7 +1051,15 @@ class App:
         return "Helvetica"
 
     def f(self, size, bold=False):
-        return (self.fam, size, "bold") if bold else (self.fam, size)
+        font_style = APP_SETTINGS.get("font_style", "rounded")
+        family = {
+            "standard": self.fam,
+            "rounded": "DejaVu Sans",
+            "serif": "DejaVu Serif",
+            "mono": "DejaVu Sans Mono",
+        }.get(font_style, self.fam)
+        scale = APP_SETTINGS.get("font_scale", 1.0)
+        return (family, max(7, round(size * scale)), "bold") if bold else (family, max(7, round(size * scale)))
 
     def alive(self):
         return [g for g in self.data["goals"] if not g.get("deleted")]
@@ -1063,7 +1222,7 @@ class App:
             note.pack(anchor="w")
             self.summary_values.append((caption, value, note))
         for widget, title in zip(self.summary_values,
-                                 ("OBJECTIFS", "ÉPARGNÉ AU TOTAL", "OBJECTIFS ATTEINTS", "PRIX SUIVIS")):
+                                 ("OBJECTIFS", "ÉPARGNE", "OBJECTIFS ATTEINTS", "PRIX SUIVIS")):
             widget[0].config(text=title)
 
         self.hero = tk.Canvas(self.main, height=220, bg=BG, highlightthickness=0)
@@ -1126,8 +1285,14 @@ class App:
         saved = sum(float(g.get("saved") or 0) for g in goals)
         reached = sum(1 for g in goals if g.get("price") and g["saved"] >= g["price"])
         priced = sum(1 for g in goals if g.get("price") is not None)
-        values = (str(len(goals)), fmt_eur(saved), f"{reached} / {len(goals)}", str(priced))
-        notes = ("produit(s) à suivre", "sur tous tes objectifs", "budget atteint", "avec un prix connu")
+        totals = {}
+        for goal in goals:
+            currency = goal.get("currency", "EUR")
+            totals[currency] = totals.get(currency, 0) + float(goal.get("saved") or 0)
+        savings_label = fmt_money(next(iter(totals.values())), next(iter(totals))) if len(totals) == 1 else f"{len(totals)} devises"
+        savings_note = "sur tous tes objectifs" if len(totals) <= 1 else "suivies séparément"
+        values = (str(len(goals)), savings_label, f"{reached} / {len(goals)}", str(priced))
+        notes = ("produit(s) à suivre", savings_note, "budget atteint", "avec un prix connu")
         for (_, value_lbl, note_lbl), value, note in zip(self.summary_values, values, notes):
             value_lbl.config(text=value)
             note_lbl.config(text=note)
@@ -1139,7 +1304,8 @@ class App:
         self.amount_var = tk.StringVar()
         wrap, self.amount_entry = self.make_entry(row, self.amount_var, 20, 8, justify="right")
         wrap.pack(side="left", fill="x", expand=True)
-        tk.Label(row, text="€", bg=PANEL, fg=MUTED, font=self.f(20, True)).pack(side="left", padx=(10, 0))
+        self.money_currency_lbl = tk.Label(row, text="€", bg=PANEL, fg=MUTED, font=self.f(20, True))
+        self.money_currency_lbl.pack(side="left", padx=(10, 0))
         self.amount_entry.bind("<Return>", lambda e: self.change_saved(+1))
 
         self.note_var = tk.StringVar()
@@ -1189,6 +1355,7 @@ class App:
             self.sub_lbl.config(text="")
             return
         self.empty.place_forget()
+        self.money_currency_lbl.config(text=CURRENCY_SYMBOLS.get(g.get("currency"), g.get("currency", "EUR")))
 
         self.title_lbl.config(text=g["name"] or "Sans nom")
         if g.get("last_error"):
@@ -1197,7 +1364,7 @@ class App:
             parts = [urllib.parse.urlparse(g["url"]).netloc.replace("www.", "") if g["url"] else "Prix saisi à la main"]
             lc = parse_dt(g["last_check"])
             if lc:
-                parts.append("mis à jour le " + lc.strftime("%d/%m à %H:%M"))
+                parts.append("mis à jour le " + fmt_date(lc, with_time=True, short=True))
             self.sub_lbl.config(text="  ·  ".join(parts), fg=MUTED)
 
         self.draw_hero()
@@ -1210,7 +1377,7 @@ class App:
         self.animate_ring(pct)
 
         prev = self._pct_seen.get(g["id"])
-        if prev is not None and prev < 100 <= pct:
+        if APP_SETTINGS.get("confetti", True) and prev is not None and prev < 100 <= pct:
             self.start_confetti()
             notify("Objectif atteint !", f"Tu as de quoi acheter : {g['name'] or 'ton article'}")
         self._pct_seen[g["id"]] = pct
@@ -1240,6 +1407,15 @@ class App:
             tk.Label(self.list_inner, text=message, bg=PANEL, fg=MUTED, font=self.f(9),
                      wraplength=220, justify="left").pack(anchor="w", padx=12, pady=16)
             return
+        sort_key = APP_SETTINGS.get("sort", "added")
+        if sort_key == "name":
+            visible.sort(key=lambda g: (g.get("name") or "").casefold())
+        elif sort_key == "progress":
+            visible.sort(key=lambda g: metrics(g)[2], reverse=True)
+        elif sort_key == "remaining":
+            visible.sort(key=lambda g: metrics(g)[3] if metrics(g)[3] is not None else float("inf"))
+        elif sort_key == "price":
+            visible.sort(key=lambda g: g.get("price") if g.get("price") is not None else float("inf"))
         for g in visible:
             self.make_goal_card(g)
 
@@ -1257,11 +1433,11 @@ class App:
         name.pack(fill="x")
         price, saved, pct, _ = metrics(g)
         if price is None:
-            sub_txt = f"{fmt_eur(saved)} · prix à renseigner"
+            sub_txt = f"{fmt_money(saved, g.get('currency'))} · prix à renseigner"
         elif pct >= 100:
-            sub_txt = f"{fmt_eur(saved)} · objectif atteint !"
+            sub_txt = f"{fmt_money(saved, g.get('currency'))} · objectif atteint !"
         else:
-            sub_txt = f"{fmt_eur(saved)} sur {fmt_eur(price)}"
+            sub_txt = f"{fmt_money(saved, g.get('currency'))} sur {fmt_money(price, g.get('currency'))}"
         sub = tk.Label(body, text=sub_txt, bg=bg, fg=MUTED, font=self.f(9), anchor="w")
         sub.pack(fill="x", pady=(2, 7))
         bar = tk.Canvas(body, height=6, width=190, bg=bg, highlightthickness=0)
@@ -1288,10 +1464,10 @@ class App:
             row = tk.Frame(self.log_frame, bg=PANEL)
             row.pack(fill="x", pady=3)
             amt = e["amount"]
-            tk.Label(row, text=("+ " if amt > 0 else "− ") + fmt_eur(abs(amt)), bg=PANEL,
+            tk.Label(row, text=("+ " if amt > 0 else "− ") + fmt_money(abs(amt), g.get("currency")), bg=PANEL,
                      fg=GOOD if amt > 0 else BAD, font=self.f(11, True)).pack(side="left")
             ts = parse_dt(e.get("ts"))
-            extra = ts.strftime("%d/%m") if ts else ""
+            extra = fmt_date(ts, short=True) if ts else ""
             if e.get("note"):
                 extra += "  ·  " + e["note"][:22]
             tk.Label(row, text="   " + extra, bg=PANEL, fg=MUTED, font=self.f(10)).pack(side="left")
@@ -1323,11 +1499,11 @@ class App:
         if g["log"]:
             for entry in reversed(g["log"]):
                 stamp = parse_dt(entry.get("ts"))
-                when = stamp.strftime("%d/%m/%Y à %H:%M") if stamp else "Date inconnue"
+                when = fmt_date(stamp, with_time=True) if stamp else "Date inconnue"
                 amount = entry.get("amount", 0)
                 sign = "+" if amount > 0 else "−"
                 note = f"\n   {entry['note']}" if entry.get("note") else ""
-                text.insert("end", f"{when}\n   {sign} {fmt_eur(abs(amount))}{note}\n\n")
+                text.insert("end", f"{when}\n   {sign} {fmt_money(abs(amount), g.get('currency'))}{note}\n\n")
         else:
             text.insert("end", "Aucun mouvement enregistré pour cet objectif.")
         text.configure(state="disabled")
@@ -1349,17 +1525,18 @@ class App:
         var_txt, var_col = variation(g)
         est_val, est_sub = estimate(g, rem)
         lows = [p["price"] for p in g["history"]]
-        low_txt = f"Plus bas relevé : {fmt_eur(min(lows))}" if lows else "En attente d'un relevé"
+        cur = g.get("currency", APP_SETTINGS["default_currency"])
+        low_txt = f"Plus bas relevé : {fmt_money(min(lows), cur)}" if lows else "En attente d'un relevé"
         if rem is None:
             rem_txt = "—"
         elif rem <= 0:
             rem_txt = "Atteint !"
         else:
-            rem_txt = fmt_eur(rem)
+            rem_txt = fmt_money(rem, cur)
 
         tiles = [
-            ("PRIX ACTUEL", fmt_eur(price) if price else "—", var_txt, var_col),
-            ("ÉPARGNÉ", fmt_eur(saved), f"{pct:.0f} % de l'objectif", MUTED),
+            ("PRIX ACTUEL", fmt_money(price, cur) if price else "—", var_txt, var_col),
+            ("ÉPARGNÉ", fmt_money(saved, cur), f"{pct:.0f} % de l'objectif", MUTED),
             ("IL MANQUE", rem_txt, low_txt, MUTED),
             ("DATE ESTIMÉE", est_val, est_sub, MUTED),
         ]
@@ -1401,6 +1578,10 @@ class App:
 
     def animate_ring(self, target):
         target = max(0.0, min(100.0, target))
+        if not APP_SETTINGS.get("animations", True):
+            self.ring_val = target
+            self.draw_ring(target)
+            return
         if self._ring_job:
             self.root.after_cancel(self._ring_job)
             self._ring_job = None
@@ -1470,8 +1651,9 @@ class App:
 
         prices = [p[1] for p in pts]
         ymin, ymax = min(prices), max(prices)
+        currency = g.get("currency", APP_SETTINGS["default_currency"])
         c.create_text(w - 26, 30, anchor="e", fill=MUTED, font=self.f(9),
-                      text=f"plus bas {fmt_eur(ymin)}   ·   plus haut {fmt_eur(ymax)}")
+                      text=f"plus bas {fmt_money(ymin, currency)}   ·   plus haut {fmt_money(ymax, currency)}")
 
         left, right, top, bottom = 70, w - 34, 60, h - 42
         self.chart_bounds = (top, bottom)
@@ -1493,7 +1675,7 @@ class App:
             v = lo + (hi - lo) * i / 3
             y = ypos(v)
             c.create_line(left, y, right, y, fill=PANEL2)
-            c.create_text(left - 12, y, text=fmt_axis(v, hi - lo), anchor="e", fill=MUTED, font=self.f(9))
+            c.create_text(left - 12, y, text=fmt_axis(v, hi - lo, currency), anchor="e", fill=MUTED, font=self.f(9))
 
         if lo <= g["saved"] <= hi and g["saved"] > 0:
             ys = ypos(g["saved"])
@@ -1514,9 +1696,9 @@ class App:
         c.create_oval(lx - 11, ly - 11, lx + 11, ly + 11, fill=blend(ACCENT, PANEL, 0.8), outline="")
         c.create_oval(lx - 6, ly - 6, lx + 6, ly + 6, fill=ACCENT, outline=PANEL, width=2)
 
-        c.create_text(left, bottom + 22, text=pts[0][0].strftime("%d/%m/%Y"), anchor="w", fill=MUTED, font=self.f(9))
+        c.create_text(left, bottom + 22, text=fmt_date(pts[0][0]), anchor="w", fill=MUTED, font=self.f(9))
         if len(pts) > 1:
-            c.create_text(right, bottom + 22, text=pts[-1][0].strftime("%d/%m/%Y"), anchor="e",
+            c.create_text(right, bottom + 22, text=fmt_date(pts[-1][0]), anchor="e",
                           fill=MUTED, font=self.f(9))
 
     def on_chart_motion(self, e):
@@ -1530,7 +1712,7 @@ class App:
         top, bottom = self.chart_bounds
         c.create_line(x, top, x, bottom, fill=BORDER, dash=(3, 3), tags="hover")
         c.create_oval(x - 7, y - 7, x + 7, y + 7, fill=TEXT, outline=ACCENT, width=3, tags="hover")
-        label = f"{d.strftime('%d/%m/%Y')}    {fmt_eur(price)}"
+        label = f"{fmt_date(d)}    {fmt_money(price, (self.goal or {}).get('currency'))}"
         tw = self.tip_font.measure(label) + 28
         bx = min(max(x - tw / 2, 8), c.winfo_width() - tw - 8)
         by = y - 52 if y - 52 > 40 else y + 18
@@ -1547,13 +1729,18 @@ class App:
 
     def goal_dialog(self, goal):
         editing = goal is not None
+        current_currency = goal.get("currency", "EUR") if editing else APP_SETTINGS["default_currency"]
+        currency_value = f"{current_currency}  ({CURRENCY_SYMBOLS[current_currency]})"
         fields = [
             ("name", "Produit", goal["name"] if editing else "", "Ex : Apple Watch SE 3"),
             ("url", "Lien idealo", goal["url"] if editing else "",
              "Adresse de la page produit sur idealo.fr. Vide = prix saisi à la main."),
-            ("monthly", "Épargne par mois (€)", fmt_num(goal["monthly"]) if editing and goal["monthly"] else "",
+            ("currency", "Devise de l'objectif", currency_value,
+             "Chaque objectif garde sa propre devise, y compris pendant la synchronisation.", CURRENCY_OPTIONS),
+            ("monthly", f"Épargne par mois ({CURRENCY_SYMBOLS[current_currency]})",
+             fmt_num(goal["monthly"]) if editing and goal["monthly"] else "",
              "Sert à estimer la date à laquelle tu pourras l'acheter."),
-            ("alert", "Alerte si le prix passe sous (€)",
+            ("alert", f"Alerte si le prix passe sous ({CURRENCY_SYMBOLS[current_currency]})",
              fmt_num(goal["alert_below"]) if editing and goal["alert_below"] else "",
              "Tu reçois une notification quand le prix descend sous ce seuil."),
         ]
@@ -1563,6 +1750,9 @@ class App:
                 monthly, alert = parse_optional(v["monthly"]), parse_optional(v["alert"])
             except ValueError:
                 return "Les montants doivent être des nombres positifs (ex : 50 ou 12,5)."
+            currency = v["currency"].split()[0].upper()
+            if currency not in CURRENCIES:
+                return "Choisis une devise disponible."
             url = v["url"]
             if url:
                 url = clean_url(url)
@@ -1573,14 +1763,14 @@ class App:
 
             if editing:
                 changed = url != goal["url"]
-                goal.update(name=v["name"], url=url, monthly=monthly, alert_below=alert)
+                goal.update(name=v["name"], url=url, monthly=monthly, alert_below=alert, currency=currency)
                 if changed:
                     goal.update(last_check=None, last_attempt=None, last_error=None, alerted_price=None)
                     if url:
                         goal.update(price=None, history=[])
                 target = goal
             else:
-                target = new_goal(v["name"], url, monthly, alert)
+                target = new_goal(v["name"], url, monthly, alert, currency)
                 self.data["goals"].append(target)
                 self.data["selected"] = target["id"]
                 changed = bool(url)
@@ -1597,9 +1787,10 @@ class App:
                    "Enregistrer", on_submit, danger=danger)
 
     def delete_goal(self, goal):
-        if not messagebox.askyesno("Supprimer l'objectif",
-                                   f"Supprimer « {goal['name'] or 'cet objectif'} » et son historique ?",
-                                   parent=self.root):
+        if APP_SETTINGS.get("confirm_delete", True) and not messagebox.askyesno(
+                "Supprimer l'objectif",
+                f"Supprimer « {goal['name'] or 'cet objectif'} » et son historique ?",
+                parent=self.root):
             return False
         goal["deleted"] = True              # on garde une trace pour que l'autre appareil le supprime aussi
         touch(goal)
@@ -1614,7 +1805,8 @@ class App:
         g = self.goal
         if not g:
             return
-        hint = f"Prix actuel enregistré : {fmt_eur(g['price'])}" if g["price"] else "Aucun prix enregistré."
+        currency = g.get("currency", APP_SETTINGS["default_currency"])
+        hint = f"Prix actuel enregistré : {fmt_money(g['price'], currency)}" if g["price"] else "Aucun prix enregistré."
 
         def on_submit(v):
             try:
@@ -1627,7 +1819,7 @@ class App:
             self.toast("Prix enregistré", "good")
             return None
 
-        FormDialog(self, "Prix manuel", [("price", "Prix (€)", "", hint)], "Enregistrer", on_submit,
+        FormDialog(self, "Prix manuel", [("price", f"Prix ({CURRENCY_SYMBOLS.get(currency, currency)})", "", hint)], "Enregistrer", on_submit,
                    intro="Pratique si idealo bloque la lecture automatique. "
                          "Le prochain relevé automatique pourra le remplacer.")
 
@@ -1675,10 +1867,10 @@ class App:
 
         msgs = []
         if old is not None and g["price"] < old - 0.004:
-            msgs.append(f"Baisse de prix : {fmt_eur(old)} → {fmt_eur(g['price'])}")
+            msgs.append(f"Baisse de prix : {fmt_money(old, g.get('currency'))} → {fmt_money(g['price'], g.get('currency'))}")
         thr = g.get("alert_below") or 0
         if thr > 0 and g["price"] <= thr and g.get("alerted_price") != g["price"]:
-            msgs.append(f"Sous ton seuil de {fmt_eur(thr)}")
+            msgs.append(f"Sous ton seuil de {fmt_money(thr, g.get('currency'))}")
             g["alerted_price"] = g["price"]
         elif thr > 0 and g["price"] > thr:
             g["alerted_price"] = None
@@ -1695,11 +1887,14 @@ class App:
             self.rebuild_list()
 
     def is_due(self, g):
+        refresh_hours = APP_SETTINGS.get("refresh_hours", 24)
+        if refresh_hours <= 0:
+            return False
         now = datetime.now()
         last_ok, last_try = parse_dt(g["last_check"]), parse_dt(g["last_attempt"])
         if last_try and (last_ok is None or last_try > last_ok) and now - last_try < RETRY_AFTER_FAILURE:
             return False
-        return last_ok is None or now - last_ok >= REFRESH_EVERY
+        return last_ok is None or now - last_ok >= timedelta(hours=refresh_hours)
 
     def auto_check(self):
         due = [g for g in self.alive() if g["url"] and self.is_due(g)]
@@ -2104,13 +2299,13 @@ class App:
         try:
             with open(path, "w", encoding="utf-8-sig", newline="") as handle:
                 writer = csv.writer(handle, delimiter=";")
-                writer.writerow(["Produit", "Lien", "Prix actuel (€)", "Épargne (€)",
-                                 "Reste à épargner (€)", "Progression (%)", "Épargne mensuelle (€)",
-                                 "Seuil d'alerte (€)", "Dernier relevé"])
+                writer.writerow(["Produit", "Lien", "Devise", "Prix actuel", "Épargne",
+                                 "Reste à épargner", "Progression (%)", "Épargne mensuelle",
+                                 "Seuil d'alerte", "Dernier relevé"])
                 for goal in goals:
                     price, saved, pct, remaining = metrics(goal)
                     writer.writerow([
-                        safe_cell(goal.get("name")), safe_cell(goal.get("url")),
+                        safe_cell(goal.get("name")), safe_cell(goal.get("url")), goal.get("currency", "EUR"),
                         fmt_num(price) if price is not None else "", fmt_num(saved),
                         fmt_num(remaining) if remaining is not None else "", fmt_num(pct),
                         fmt_num(goal.get("monthly") or 0), fmt_num(goal.get("alert_below") or 0),
@@ -2120,19 +2315,148 @@ class App:
         except OSError as e:
             messagebox.showerror("Export impossible", str(e), parent=self.root)
 
+    def apply_visual_settings(self, win):
+        win.destroy()
+        if self._ring_job:
+            self.root.after_cancel(self._ring_job)
+            self._ring_job = None
+        if self._toast_job:
+            self.root.after_cancel(self._toast_job)
+            self._toast_job = None
+        for sequence in ("<Control-n>", "<Control-f>", "<Control-r>", "<Button-4>", "<Button-5>"):
+            self.root.unbind_all(sequence)
+        self.side.destroy()
+        self.main.destroy()
+        self.toast_lbl.destroy()
+        apply_palette(APP_SETTINGS["theme"], APP_SETTINGS.get("accent", ""))
+        self.root.configure(bg=BG)
+        self.fam = self.pick_font()
+        self.tip_font.configure(family=self.fam, size=max(8, round(10 * APP_SETTINGS["font_scale"])))
+        self.build_ui()
+        self.refresh_all(reanimate=True)
+        self.root.after_idle(self.open_settings)
+
     def open_settings(self):
         win = tk.Toplevel(self.root)
-        win.configure(bg=PANEL)
+        win.configure(bg=BG)
         win.title("Réglages")
         win.transient(self.root)
-        win.resizable(False, False)
-        body = tk.Frame(win, bg=PANEL, padx=28, pady=24)
-        body.pack()
-        tk.Label(body, text="Réglages", bg=PANEL, fg=TEXT, font=self.f(16, True)).pack(anchor="w")
-        tk.Label(body, text="Ajoute l'appli au menu de Linux Mint pour la lancer comme n'importe quel "
-                            "programme, sans terminal.", bg=PANEL, fg=MUTED, font=self.f(10),
-                 wraplength=420, justify="left").pack(anchor="w", pady=(8, 14))
-        status = tk.Label(body, text="", bg=PANEL, fg=GOOD, font=self.f(10), wraplength=420, justify="left")
+        win.geometry("680x760")
+        win.minsize(600, 540)
+        win.rowconfigure(0, weight=1)
+        win.columnconfigure(0, weight=1)
+        canvas = tk.Canvas(win, bg=BG, highlightthickness=0)
+        scrollbar = tk.Scrollbar(win, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar.grid(row=0, column=1, sticky="ns")
+        body = tk.Frame(canvas, bg=PANEL, padx=24, pady=22)
+        body_win = canvas.create_window((0, 0), window=body, anchor="nw")
+        body.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(body_win, width=e.width))
+
+        def section(title, description=None):
+            tk.Frame(body, bg=BORDER, height=1).pack(fill="x", pady=(18, 14))
+            tk.Label(body, text=title, bg=PANEL, fg=TEXT, font=self.f(12, True)).pack(anchor="w")
+            if description:
+                tk.Label(body, text=description, bg=PANEL, fg=MUTED, font=self.f(9),
+                         wraplength=560, justify="left").pack(anchor="w", pady=(4, 8))
+
+        def choice_row(title, key, choices, visual=False):
+            row = tk.Frame(body, bg=PANEL)
+            row.pack(fill="x", pady=5)
+            tk.Label(row, text=title, bg=PANEL, fg=TEXT, font=self.f(10)).pack(side="left", anchor="w")
+            labels = [label for label, _ in choices]
+            value_to_label = {value: label for label, value in choices}
+            var = tk.StringVar(value=value_to_label.get(APP_SETTINGS[key], labels[0]))
+            style = ttk.Style(win)
+            style.configure("ObjectiveSettings.TCombobox", fieldbackground=INPUT, background=PANEL2,
+                            foreground=TEXT, arrowcolor=ACCENT, padding=5)
+            style.map("ObjectiveSettings.TCombobox", fieldbackground=[("readonly", INPUT)],
+                      foreground=[("readonly", TEXT)])
+            combo = ttk.Combobox(row, textvariable=var, values=labels, state="readonly",
+                                 style="ObjectiveSettings.TCombobox", width=25)
+            combo.pack(side="right", padx=(12, 0))
+
+            def changed(_event=None):
+                APP_SETTINGS[key] = dict(zip(labels, [value for _, value in choices]))[var.get()]
+                save_app_settings()
+                if visual:
+                    self.apply_visual_settings(win)
+                elif key == "sort":
+                    self.rebuild_list()
+
+            combo.bind("<<ComboboxSelected>>", changed)
+
+        def toggle_row(title, key, visual=False):
+            var = tk.BooleanVar(value=bool(APP_SETTINGS[key]))
+
+            def changed():
+                APP_SETTINGS[key] = var.get()
+                save_app_settings()
+                if visual:
+                    self.apply_visual_settings(win)
+
+            check = tk.Checkbutton(body, text=title, variable=var, command=changed,
+                                   bg=PANEL, fg=TEXT, selectcolor=INPUT, activebackground=PANEL,
+                                   activeforeground=TEXT, font=self.f(10), highlightthickness=0, bd=0)
+            check.pack(anchor="w", pady=4)
+
+        tk.Label(body, text="Réglages", bg=PANEL, fg=TEXT, font=self.f(20, True)).pack(anchor="w")
+        tk.Label(body, text="Personnalise Objectif Prix comme sur iPhone.", bg=PANEL, fg=MUTED,
+                 font=self.f(10)).pack(anchor="w", pady=(3, 10))
+
+        section("Apparence", "Choisis le thème et le confort de lecture. Les changements visuels s’appliquent tout de suite.")
+        choice_row("Thème", "theme", [("Nuit", "night"), ("Océan", "ocean"), ("Aurore", "aurora"),
+                                        ("Forêt", "forest"), ("Braise", "ember"), ("Noir profond", "amoled"),
+                                        ("Clair", "light")], visual=True)
+        accent_choices = [("Couleur du thème", ""), ("Menthe", "#2DE2B1"), ("Ciel", "#38BDF8"),
+                          ("Indigo", "#6366F1"), ("Violet", "#C084FC"), ("Rose", "#F472B6"),
+                          ("Corail", "#FB7185"), ("Orange", "#FB923C"), ("Or", "#FACC15"),
+                          ("Vert", "#4ADE80")]
+        choice_row("Couleur d’accent", "accent", accent_choices, visual=True)
+        choice_row("Police", "font_style", [("Arrondie", "rounded"), ("Standard", "standard"),
+                                               ("Sérif", "serif"), ("Monospace", "mono")], visual=True)
+        choice_row("Taille du texte", "font_scale", [("Petite · 85 %", 0.85), ("Normale · 100 %", 1.0),
+                                                        ("Grande · 115 %", 1.15), ("Très grande · 130 %", 1.3),
+                                                        ("Maximum · 140 %", 1.4)], visual=True)
+        toggle_row("Affichage compact", "compact", visual=True)
+
+        section("Devises et formats", "Les réglages de devise sont indépendants pour chaque objectif.")
+        choice_row("Devise par défaut des nouveaux objectifs", "default_currency",
+                   [(f"{code}  ({CURRENCY_SYMBOLS[code]})", code) for code in CURRENCIES])
+        choice_row("Format des nombres", "number_format", [("Français · 1 234,56", "fr"),
+                                                              ("Anglais · 1,234.56", "en")])
+        choice_row("Format des dates", "date_format", [("31/12/2026", "dmy"), ("12/31/2026", "mdy"),
+                                                         ("2026-12-31", "ymd")])
+
+        section("Prix et alertes", "L’actualisation automatique fonctionne quand l’application est ouverte.")
+        choice_row("Relever les prix", "refresh_hours", [("Toutes les 6 heures", 6),
+                                                            ("Toutes les 12 heures", 12),
+                                                            ("Une fois par jour", 24),
+                                                            ("Tous les 2 jours", 48),
+                                                            ("Uniquement manuellement", 0)])
+        toggle_row("Notifications de baisse de prix", "notifications")
+
+        section("Expérience", "Trie et règle le comportement de l’application.")
+        choice_row("Trier les objectifs", "sort", [("Ordre d’ajout", "added"), ("Progression", "progress"),
+                                                      ("Reste à épargner", "remaining"), ("Prix", "price"),
+                                                      ("Nom", "name")])
+        toggle_row("Animations et confettis", "animations")
+        toggle_row("Confettis quand un objectif est atteint", "confetti")
+        toggle_row("Confirmer avant de supprimer", "confirm_delete")
+
+        section("Données", "Une sauvegarde locale précédente est conservée automatiquement.")
+        tk.Label(body, text=f"Fichier de données : {DATA_FILE}", bg=PANEL, fg=MUTED,
+                 font=self.f(9), wraplength=560, justify="left").pack(anchor="w", pady=(0, 8))
+        for label, command in (("Exporter une sauvegarde complète (JSON)", self.export_backup),
+                               ("Restaurer une sauvegarde JSON", self.import_backup),
+                               ("Exporter les objectifs en CSV", self.export_csv)):
+            RoundButton(body, label, command, bg=PANEL2, fg=TEXT, hover=BORDER, w=360, h=38,
+                        font=self.f(9, True), parent_bg=PANEL).pack(anchor="w", pady=3)
+
+        section("Linux")
+        status = tk.Label(body, text="", bg=PANEL, fg=GOOD, font=self.f(9), wraplength=560, justify="left")
         auto_var = tk.BooleanVar(value=AUTOSTART_FILE.exists())
 
         def do_install():
@@ -2141,11 +2465,11 @@ class App:
             except OSError as e:
                 status.config(text=f"Échec : {e}", fg=BAD)
 
-        def toggle():
+        def toggle_autostart():
             try:
                 if auto_var.get():
                     install_launcher(True)
-                    status.config(text="L'appli se lancera à l'ouverture de session.", fg=GOOD)
+                    status.config(text="L’application se lancera à l’ouverture de session.", fg=GOOD)
                 else:
                     remove_autostart()
                     status.config(text="Lancement automatique désactivé.", fg=GOOD)
@@ -2153,25 +2477,12 @@ class App:
                 status.config(text=f"Échec : {e}", fg=BAD)
 
         RoundButton(body, "Ajouter au menu des applications", do_install, bg=ACCENT, fg=ON_ACCENT,
-                    hover=blend(ACCENT, "#FFFFFF", 0.2), w=320, h=42, font=self.f(10, True),
+                    hover=blend(ACCENT, "#FFFFFF", 0.2), w=360, h=40, font=self.f(9, True),
                     parent_bg=PANEL).pack(anchor="w")
-        tk.Checkbutton(body, text="Lancer automatiquement à l'ouverture de session", variable=auto_var,
-                       command=toggle, bg=PANEL, fg=TEXT, selectcolor=INPUT, activebackground=PANEL,
-                       activeforeground=TEXT, font=self.f(10), highlightthickness=0, bd=0).pack(anchor="w", pady=(16, 0))
-        status.pack(anchor="w", pady=(12, 0))
-        tk.Label(body, text=f"Tes données : {DATA_FILE}", bg=PANEL, fg=MUTED, font=self.f(9),
-                 wraplength=420, justify="left").pack(anchor="w", pady=(16, 0))
-        tk.Frame(body, bg=BORDER, height=1).pack(fill="x", pady=(20, 14))
-        tk.Label(body, text="Sauvegardes et export", bg=PANEL, fg=TEXT, font=self.f(12, True)).pack(anchor="w")
-        tk.Label(body, text="Une copie locale précédente est conservée automatiquement. Tu peux aussi exporter "
-                            "une sauvegarde complète ou un tableau CSV de tes objectifs.",
-                 bg=PANEL, fg=MUTED, font=self.f(9), wraplength=420, justify="left").pack(anchor="w", pady=(6, 12))
-        RoundButton(body, "Exporter une sauvegarde JSON", self.export_backup, bg=PANEL2, fg=TEXT, hover=BORDER,
-                    w=320, h=38, font=self.f(10, True), parent_bg=PANEL).pack(anchor="w", pady=3)
-        RoundButton(body, "Restaurer une sauvegarde JSON", self.import_backup, bg=PANEL2, fg=TEXT, hover=BORDER,
-                    w=320, h=38, font=self.f(10, True), parent_bg=PANEL).pack(anchor="w", pady=3)
-        RoundButton(body, "Exporter les objectifs en CSV", self.export_csv, bg=PANEL2, fg=TEXT, hover=BORDER,
-                    w=320, h=38, font=self.f(10, True), parent_bg=PANEL).pack(anchor="w", pady=3)
+        tk.Checkbutton(body, text="Lancer automatiquement à l’ouverture de session", variable=auto_var,
+                       command=toggle_autostart, bg=PANEL, fg=TEXT, selectcolor=INPUT, activebackground=PANEL,
+                       activeforeground=TEXT, font=self.f(9), highlightthickness=0, bd=0).pack(anchor="w", pady=8)
+        status.pack(anchor="w", pady=(4, 0))
         win.bind("<Escape>", lambda e: win.destroy())
 
 
