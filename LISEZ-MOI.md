@@ -38,3 +38,7 @@ Utilise le même compte GitHub sur les deux appareils : le premier crée le fich
 - Le prix est relevé à chaque ouverture de l'appli si le dernier relevé date de plus de 24 h. En arrière-plan, iOS décide seul de l'heure : ce n'est pas garanti tous les jours.
 - Si idealo bloque la lecture, utilise « Prix manuel » (menu ⋯ d'un objectif).
 - Autorise les notifications au premier lancement pour recevoir les alertes de baisse.
+
+## 5. Version Linux
+
+Dans **Réglages** de l'application Linux, tu peux maintenant exporter une sauvegarde complète en JSON, restaurer cette sauvegarde ou exporter tes objectifs en CSV pour les ouvrir dans un tableur. Avant chaque enregistrement, l'application conserve aussi la version précédente dans `~/.config/objectif-prix/data.json.bak` et tente de la récupérer si le fichier principal est illisible.
