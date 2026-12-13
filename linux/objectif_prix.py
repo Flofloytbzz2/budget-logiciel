@@ -7,6 +7,7 @@ Options en ligne de commande :
 """
 
 import html as htmllib
+import csv
 import json
 import math
 import queue
@@ -27,7 +28,7 @@ import tkinter as tk
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tkinter import font as tkfont
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 # ----------------------------------------------------------------------------
 # Réglages
@@ -274,11 +275,22 @@ def _read_data():
     try:
         raw = json.loads(DATA_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return data
+        # A failed or interrupted write must not silently erase the last good copy.
+        try:
+            raw = json.loads(DATA_FILE.with_suffix(".json.bak").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return data
 
+    if not isinstance(raw, dict):
+        return data
     if raw.get("version") == 2:
         data["selected"] = raw.get("selected")
-        for g in raw.get("goals", []):
+        goals = raw.get("goals", [])
+        if not isinstance(goals, list):
+            return data
+        for g in goals:
+            if not isinstance(g, dict):
+                continue
             base = new_goal()
             base.update(g)
             data["goals"].append(base)
@@ -329,6 +341,13 @@ def load_data():
 
 def save_data(data):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    # Keep one known-good snapshot before replacing the current file.
+    if DATA_FILE.exists():
+        try:
+            json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            shutil.copy2(DATA_FILE, DATA_FILE.with_suffix(".json.bak"))
+        except (OSError, ValueError):
+            pass
     tmp = DATA_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(DATA_FILE)
@@ -1825,6 +1844,117 @@ class App:
                  bg=PANEL, fg=MUTED, font=self.f(9), wraplength=440, justify="left").pack(anchor="w", pady=(18, 0))
 
     # ---- réglages -----------------------------------------------------------
+    def export_backup(self):
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Exporter une sauvegarde",
+            defaultextension=".json", initialfile="objectif-prix-sauvegarde.json",
+            filetypes=[("Sauvegarde Objectif Prix", "*.json"), ("Tous les fichiers", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            Path(path).write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.toast("Sauvegarde exportée", "good")
+        except OSError as e:
+            messagebox.showerror("Export impossible", str(e), parent=self.root)
+
+    def import_backup(self):
+        path = filedialog.askopenfilename(
+            parent=self.root, title="Restaurer une sauvegarde",
+            filetypes=[("Sauvegarde Objectif Prix", "*.json"), ("Tous les fichiers", "*.*")],
+        )
+        if not path:
+            return
+        try:
+            imported = json.loads(Path(path).read_text(encoding="utf-8"))
+            if (not isinstance(imported, dict) or imported.get("version") != 2
+                    or not isinstance(imported.get("goals"), list)
+                    or any(not isinstance(g, dict) or not isinstance(g.get("id"), str) or not g["id"]
+                           for g in imported["goals"])):
+                raise ValueError("Ce fichier n'est pas une sauvegarde Objectif Prix reconnue.")
+            for goal in imported["goals"]:
+                for field in ("name", "url"):
+                    if field in goal and not isinstance(goal[field], str):
+                        raise ValueError("Une sauvegarde contient des champs invalides.")
+                for field in ("price", "saved", "monthly", "alert_below"):
+                    value = goal.get(field)
+                    if value is not None and (not isinstance(value, (int, float))
+                                              or not math.isfinite(value) or value < 0):
+                        raise ValueError("Une sauvegarde contient des montants invalides.")
+                if not isinstance(goal.get("history", []), list) or not isinstance(goal.get("log", []), list):
+                    raise ValueError("Une sauvegarde contient un historique invalide.")
+                if any(not isinstance(item, dict) or not isinstance(item.get("date"), str)
+                       or not isinstance(item.get("price"), (int, float))
+                       or not math.isfinite(item["price"]) or item["price"] <= 0
+                       for item in goal.get("history", [])):
+                    raise ValueError("Une sauvegarde contient un historique de prix invalide.")
+                if any(not isinstance(item, dict) or not isinstance(item.get("ts"), str)
+                       or not isinstance(item.get("amount"), (int, float))
+                       or not math.isfinite(item["amount"])
+                       or not isinstance(item.get("note", ""), str)
+                       for item in goal.get("log", [])):
+                    raise ValueError("Une sauvegarde contient un historique d'épargne invalide.")
+        except (OSError, ValueError, UnicodeError) as e:
+            messagebox.showerror("Sauvegarde illisible", str(e), parent=self.root)
+            return
+        if not messagebox.askyesno(
+            "Remplacer les données ?",
+            f"Restaurer {len(imported['goals'])} objectif(s) depuis cette sauvegarde ?\n\n"
+            "Les données actuelles seront remplacées. Une copie de sécurité locale sera conservée.",
+            parent=self.root,
+        ):
+            return
+        valid_ids = {g["id"] for g in imported["goals"] if not g.get("deleted")}
+        selected = imported.get("selected")
+        if selected not in valid_ids:
+            selected = next(iter(valid_ids), None)
+        self.data = {"version": 2, "selected": selected, "goals": imported["goals"]}
+        try:
+            save_data(self.data)
+        except OSError as e:
+            messagebox.showerror("Restauration impossible", str(e), parent=self.root)
+            self.data = load_data()
+            return
+        self.mark_dirty()
+        self.refresh_all(reanimate=True)
+        self.toast("Sauvegarde restaurée", "good")
+
+    def export_csv(self):
+        goals = self.alive()
+        if not goals:
+            self.toast("Aucun objectif à exporter", "info")
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="Exporter les objectifs en CSV",
+            defaultextension=".csv", initialfile="objectif-prix-objectifs.csv",
+            filetypes=[("Fichier CSV", "*.csv"), ("Tous les fichiers", "*.*")],
+        )
+        if not path:
+            return
+
+        def safe_cell(value):
+            value = str(value or "")
+            return "'" + value if value.startswith(("=", "+", "-", "@", "\t", "\r")) else value
+
+        try:
+            with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+                writer = csv.writer(handle, delimiter=";")
+                writer.writerow(["Produit", "Lien", "Prix actuel (€)", "Épargne (€)",
+                                 "Reste à épargner (€)", "Progression (%)", "Épargne mensuelle (€)",
+                                 "Seuil d'alerte (€)", "Dernier relevé"])
+                for goal in goals:
+                    price, saved, pct, remaining = metrics(goal)
+                    writer.writerow([
+                        safe_cell(goal.get("name")), safe_cell(goal.get("url")),
+                        fmt_num(price) if price is not None else "", fmt_num(saved),
+                        fmt_num(remaining) if remaining is not None else "", fmt_num(pct),
+                        fmt_num(goal.get("monthly") or 0), fmt_num(goal.get("alert_below") or 0),
+                        safe_cell(goal.get("last_check")),
+                    ])
+            self.toast("Fichier CSV exporté", "good")
+        except OSError as e:
+            messagebox.showerror("Export impossible", str(e), parent=self.root)
+
     def open_settings(self):
         win = tk.Toplevel(self.root)
         win.configure(bg=PANEL)
@@ -1866,6 +1996,17 @@ class App:
         status.pack(anchor="w", pady=(12, 0))
         tk.Label(body, text=f"Tes données : {DATA_FILE}", bg=PANEL, fg=MUTED, font=self.f(9),
                  wraplength=420, justify="left").pack(anchor="w", pady=(16, 0))
+        tk.Frame(body, bg=BORDER, height=1).pack(fill="x", pady=(20, 14))
+        tk.Label(body, text="Sauvegardes et export", bg=PANEL, fg=TEXT, font=self.f(12, True)).pack(anchor="w")
+        tk.Label(body, text="Une copie locale précédente est conservée automatiquement. Tu peux aussi exporter "
+                            "une sauvegarde complète ou un tableau CSV de tes objectifs.",
+                 bg=PANEL, fg=MUTED, font=self.f(9), wraplength=420, justify="left").pack(anchor="w", pady=(6, 12))
+        RoundButton(body, "Exporter une sauvegarde JSON", self.export_backup, bg=PANEL2, fg=TEXT, hover=BORDER,
+                    w=320, h=38, font=self.f(10, True), parent_bg=PANEL).pack(anchor="w", pady=3)
+        RoundButton(body, "Restaurer une sauvegarde JSON", self.import_backup, bg=PANEL2, fg=TEXT, hover=BORDER,
+                    w=320, h=38, font=self.f(10, True), parent_bg=PANEL).pack(anchor="w", pady=3)
+        RoundButton(body, "Exporter les objectifs en CSV", self.export_csv, bg=PANEL2, fg=TEXT, hover=BORDER,
+                    w=320, h=38, font=self.f(10, True), parent_bg=PANEL).pack(anchor="w", pady=3)
         win.bind("<Escape>", lambda e: win.destroy())
 
 
