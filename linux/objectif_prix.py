@@ -878,6 +878,8 @@ class App:
         self._pct_seen = {}
         self.chart_pts = []
         self.chart_bounds = (0, 0)
+        self.goal_filter = "all"
+        self.search_var = None
 
         self.build_ui()
         self.refresh_all(reanimate=True)
@@ -945,19 +947,51 @@ class App:
         root.rowconfigure(0, weight=1)
 
         # Barre latérale
-        self.side = tk.Frame(root, bg=PANEL, width=280)
+        self.side = tk.Frame(root, bg=PANEL, width=292)
         self.side.grid(row=0, column=0, sticky="ns")
         self.side.pack_propagate(False)
 
         head = tk.Frame(self.side, bg=PANEL)
-        head.pack(fill="x", padx=20, pady=(24, 18))
-        logo = tk.Canvas(head, width=38, height=38, bg=PANEL, highlightthickness=0)
+        head.pack(fill="x", padx=20, pady=(22, 22))
+        logo = tk.Canvas(head, width=42, height=42, bg=PANEL, highlightthickness=0)
         logo.pack(side="left")
-        logo.create_oval(5, 5, 33, 33, outline=BORDER, width=6)
-        logo.create_arc(5, 5, 33, 33, start=90, extent=-240, style=tk.ARC, outline=ACCENT, width=6)
-        tk.Label(head, text="Objectif Prix", bg=PANEL, fg=TEXT, font=self.f(16, True)).pack(side="left", padx=12)
+        logo.create_oval(4, 4, 38, 38, outline=BORDER, width=6)
+        logo.create_arc(4, 4, 38, 38, start=90, extent=-250, style=tk.ARC, outline=ACCENT, width=6)
+        brand = tk.Frame(head, bg=PANEL)
+        brand.pack(side="left", padx=11)
+        tk.Label(brand, text="Objectif Prix", bg=PANEL, fg=TEXT, font=self.f(15, True)).pack(anchor="w")
+        tk.Label(brand, text="TON PLAN D’ÉPARGNE", bg=PANEL, fg=MUTED, font=self.f(8, True)).pack(anchor="w", pady=(2, 0))
 
-        tk.Label(self.side, text="MES OBJECTIFS", bg=PANEL, fg=MUTED, font=self.f(8, True)).pack(anchor="w", padx=22)
+        title_row = tk.Frame(self.side, bg=PANEL)
+        title_row.pack(fill="x", padx=20)
+        tk.Label(title_row, text="MES OBJECTIFS", bg=PANEL, fg=MUTED, font=self.f(8, True)).pack(side="left")
+        self.list_count_lbl = tk.Label(title_row, text="0", bg=PANEL2, fg=TEXT, font=self.f(8, True), padx=8, pady=3)
+        self.list_count_lbl.pack(side="right")
+
+        search_wrap = tk.Frame(self.side, bg=BORDER, padx=1, pady=1)
+        search_wrap.pack(fill="x", padx=16, pady=(11, 9))
+        self.search_var = tk.StringVar()
+        self.search_entry = tk.Entry(search_wrap, textvariable=self.search_var, bg=INPUT, fg=TEXT,
+                                     insertbackground=ACCENT, relief="flat", bd=0, font=self.f(10),
+                                     highlightthickness=0)
+        self.search_entry.pack(fill="x", ipady=9, padx=9)
+        self.search_placeholder = "Rechercher un objectif"
+        self.search_var.set(self.search_placeholder)
+        self.search_entry.config(fg=MUTED)
+        self.search_entry.bind("<FocusIn>", self.search_focus_in)
+        self.search_entry.bind("<FocusOut>", self.search_focus_out)
+        self.search_entry.bind("<Escape>", lambda e: self.search_var.set(""))
+        self.search_var.trace_add("write", lambda *_: self.rebuild_list())
+        filters = tk.Frame(self.side, bg=PANEL)
+        filters.pack(fill="x", padx=16, pady=(0, 8))
+        self.filter_buttons = {}
+        for key, label, width in (("all", "Tout", 62), ("active", "En cours", 85), ("done", "Atteints", 78)):
+            button = tk.Button(filters, text=label, command=lambda k=key: self.set_goal_filter(k),
+                               width=width // 9, bd=0, relief="flat", cursor="hand2",
+                               font=self.f(8, True), padx=4, pady=6)
+            button.pack(side="left", padx=(0, 5))
+            self.filter_buttons[key] = button
+        self.update_filter_buttons()
 
         self.list_canvas = tk.Canvas(self.side, bg=PANEL, highlightthickness=0)
         self.list_canvas.pack(fill="both", expand=True, padx=(12, 8), pady=(8, 8))
@@ -985,35 +1019,59 @@ class App:
         settings.bind("<Button-1>", lambda e: self.open_settings())
         settings.bind("<Enter>", lambda e: settings.config(fg=TEXT))
         settings.bind("<Leave>", lambda e: settings.config(fg=MUTED))
+        self.root.bind_all("<Control-n>", lambda e: self.goal_dialog(None))
+        self.root.bind_all("<Control-f>", lambda e: self.search_entry.focus_set())
+        self.root.bind_all("<Control-r>", lambda e: self.refresh_selected())
 
         # Zone principale
         self.main = tk.Frame(root, bg=BG)
         self.main.grid(row=0, column=1, sticky="nsew", padx=22, pady=18)
         self.main.columnconfigure(0, weight=1)
-        self.main.rowconfigure(2, weight=1)
+        self.main.rowconfigure(3, weight=1)
 
         hdr = tk.Frame(self.main, bg=BG)
         hdr.grid(row=0, column=0, sticky="ew")
         hdr.columnconfigure(0, weight=1)
         left = tk.Frame(hdr, bg=BG)
         left.grid(row=0, column=0, sticky="w")
-        self.title_lbl = tk.Label(left, text="", bg=BG, fg=TEXT, font=self.f(24, True), anchor="w")
+        self.title_lbl = tk.Label(left, text="", bg=BG, fg=TEXT, font=self.f(23, True), anchor="w")
         self.title_lbl.pack(anchor="w")
         self.sub_lbl = tk.Label(left, text="", bg=BG, fg=MUTED, font=self.f(10), anchor="w")
         self.sub_lbl.pack(anchor="w", pady=(2, 0))
         right = tk.Frame(hdr, bg=BG)
         right.grid(row=0, column=1, sticky="e")
-        self.btn_refresh = self.btn(right, "Actualiser", self.refresh_selected, w=104)
+        self.btn_refresh = self.btn(right, "↻  Actualiser", self.refresh_selected, w=122)
         self.btn_refresh.pack(side="left", padx=4)
-        self.btn(right, "Prix manuel", self.manual_price_dialog, w=116).pack(side="left", padx=4)
+        self.btn(right, "＋  Prix manuel", self.manual_price_dialog, w=132).pack(side="left", padx=4)
         self.btn(right, "Modifier", lambda: self.goal_dialog(self.goal), w=96).pack(side="left", padx=4)
 
-        self.hero = tk.Canvas(self.main, height=250, bg=BG, highlightthickness=0)
-        self.hero.grid(row=1, column=0, sticky="ew", pady=(16, 16))
+        self.summary = tk.Frame(self.main, bg=BG)
+        self.summary.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+        for col in range(4):
+            self.summary.columnconfigure(col, weight=1, uniform="summary")
+        self.summary_values = []
+        for col in range(4):
+            card = tk.Frame(self.summary, bg=PANEL, highlightthickness=1, highlightbackground=BORDER)
+            card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 7, 0 if col == 3 else 7))
+            info = tk.Frame(card, bg=PANEL)
+            info.pack(fill="both", padx=13, pady=10)
+            caption = tk.Label(info, text="", bg=PANEL, fg=MUTED, font=self.f(8, True), anchor="w")
+            caption.pack(anchor="w")
+            value = tk.Label(info, text="—", bg=PANEL, fg=TEXT, font=self.f(15, True), anchor="w")
+            value.pack(anchor="w", pady=(4, 1))
+            note = tk.Label(info, text="", bg=PANEL, fg=MUTED, font=self.f(8), anchor="w")
+            note.pack(anchor="w")
+            self.summary_values.append((caption, value, note))
+        for widget, title in zip(self.summary_values,
+                                 ("OBJECTIFS", "ÉPARGNÉ AU TOTAL", "OBJECTIFS ATTEINTS", "PRIX SUIVIS")):
+            widget[0].config(text=title)
+
+        self.hero = tk.Canvas(self.main, height=220, bg=BG, highlightthickness=0)
+        self.hero.grid(row=2, column=0, sticky="ew", pady=(12, 12))
         self.hero.bind("<Configure>", lambda e: self.draw_hero())
 
         low = tk.Frame(self.main, bg=BG)
-        low.grid(row=2, column=0, sticky="nsew")
+        low.grid(row=3, column=0, sticky="nsew")
         low.columnconfigure(0, weight=1)
         low.rowconfigure(0, weight=1)
 
@@ -1040,6 +1098,40 @@ class App:
 
         self.toast_lbl = tk.Label(root, text="", font=self.f(11, True), padx=16, pady=10)
 
+    def update_filter_buttons(self):
+        for key, button in self.filter_buttons.items():
+            selected = key == self.goal_filter
+            button.config(bg=ACCENT if selected else PANEL2,
+                          fg=ON_ACCENT if selected else MUTED,
+                          activebackground=ACCENT if selected else BORDER,
+                          activeforeground=ON_ACCENT if selected else TEXT)
+
+    def search_focus_in(self, _event=None):
+        if self.search_var.get() == self.search_placeholder:
+            self.search_var.set("")
+            self.search_entry.config(fg=TEXT)
+
+    def search_focus_out(self, _event=None):
+        if not self.search_var.get().strip():
+            self.search_var.set(self.search_placeholder)
+            self.search_entry.config(fg=MUTED)
+
+    def set_goal_filter(self, key):
+        self.goal_filter = key
+        self.update_filter_buttons()
+        self.rebuild_list()
+
+    def update_summary(self):
+        goals = self.alive()
+        saved = sum(float(g.get("saved") or 0) for g in goals)
+        reached = sum(1 for g in goals if g.get("price") and g["saved"] >= g["price"])
+        priced = sum(1 for g in goals if g.get("price") is not None)
+        values = (str(len(goals)), fmt_eur(saved), f"{reached} / {len(goals)}", str(priced))
+        notes = ("produit(s) à suivre", "sur tous tes objectifs", "budget atteint", "avec un prix connu")
+        for (_, value_lbl, note_lbl), value, note in zip(self.summary_values, values, notes):
+            value_lbl.config(text=value)
+            note_lbl.config(text=note)
+
     def build_money(self, inner):
         tk.Label(inner, text="MON ARGENT", bg=PANEL, fg=MUTED, font=self.f(8, True)).pack(anchor="w")
         row = tk.Frame(inner, bg=PANEL)
@@ -1065,10 +1157,17 @@ class App:
                     hover=blend(BAD, PANEL, 0.6), w=150, h=44, r=14, font=self.f(11, True),
                     parent_bg=PANEL).pack(side="right")
 
-        tk.Frame(inner, bg=BORDER, height=1).pack(fill="x", pady=(20, 14))
-        tk.Label(inner, text="ACTIVITÉ", bg=PANEL, fg=MUTED, font=self.f(8, True)).pack(anchor="w")
+        tk.Frame(inner, bg=BORDER, height=1).pack(fill="x", pady=(16, 12))
+        activity_head = tk.Frame(inner, bg=PANEL)
+        activity_head.pack(fill="x")
+        tk.Label(activity_head, text="ACTIVITÉ RÉCENTE", bg=PANEL, fg=MUTED,
+                 font=self.f(8, True)).pack(side="left")
+        history_link = tk.Label(activity_head, text="Tout voir ↗", bg=PANEL, fg=ACCENT,
+                                font=self.f(8, True), cursor="hand2")
+        history_link.pack(side="right")
+        history_link.bind("<Button-1>", lambda e: self.open_history())
         self.log_frame = tk.Frame(inner, bg=PANEL)
-        self.log_frame.pack(fill="x", pady=(6, 0))
+        self.log_frame.pack(fill="x", pady=(4, 0))
 
     def _bind_wheel(self, e):
         self.root.bind_all("<Button-4>", lambda ev: self.list_canvas.yview_scroll(-1, "units"))
@@ -1080,6 +1179,7 @@ class App:
 
     # ---- rafraîchissement global ------------------------------------------
     def refresh_all(self, reanimate=False):
+        self.update_summary()
         self.rebuild_list()
         g = self.goal
         if not g:
@@ -1118,7 +1218,29 @@ class App:
     def rebuild_list(self):
         for w in self.list_inner.winfo_children():
             w.destroy()
-        for g in self.alive():
+        query = self.search_var.get().strip().casefold() if self.search_var else ""
+        if query == self.search_placeholder.casefold():
+            query = ""
+        goals = self.alive()
+        visible = []
+        for g in goals:
+            price, saved, pct, _ = metrics(g)
+            if self.goal_filter == "active" and price is not None and saved >= price:
+                continue
+            if self.goal_filter == "done" and (price is None or saved < price):
+                continue
+            searchable = f"{g.get('name') or ''} {g.get('url') or ''}".casefold()
+            if query and query not in searchable:
+                continue
+            visible.append(g)
+        self.list_count_lbl.config(text=f"{len(visible)} / {len(goals)}" if query or self.goal_filter != "all"
+                                   else str(len(goals)))
+        if not visible:
+            message = "Aucun résultat" if goals else "Tes objectifs apparaîtront ici."
+            tk.Label(self.list_inner, text=message, bg=PANEL, fg=MUTED, font=self.f(9),
+                     wraplength=220, justify="left").pack(anchor="w", padx=12, pady=16)
+            return
+        for g in visible:
             self.make_goal_card(g)
 
     def make_goal_card(self, g):
@@ -1134,7 +1256,12 @@ class App:
                         anchor="w", justify="left", wraplength=190)
         name.pack(fill="x")
         price, saved, pct, _ = metrics(g)
-        sub_txt = f"{fmt_eur(saved)} sur {fmt_eur(price)}" if price else f"{fmt_eur(saved)} · prix inconnu"
+        if price is None:
+            sub_txt = f"{fmt_eur(saved)} · prix à renseigner"
+        elif pct >= 100:
+            sub_txt = f"{fmt_eur(saved)} · objectif atteint !"
+        else:
+            sub_txt = f"{fmt_eur(saved)} sur {fmt_eur(price)}"
         sub = tk.Label(body, text=sub_txt, bg=bg, fg=MUTED, font=self.f(9), anchor="w")
         sub.pack(fill="x", pady=(2, 7))
         bar = tk.Canvas(body, height=6, width=190, bg=bg, highlightthickness=0)
@@ -1142,6 +1269,8 @@ class App:
         bar.create_rectangle(0, 0, 190, 6, fill=BORDER, outline=BORDER)
         if pct > 0:
             bar.create_rectangle(0, 0, 190 * pct / 100, 6, fill=GOLD if pct >= 100 else ACCENT, outline="")
+        if g.get("last_error") and price is not None:
+            sub.config(fg=BAD)
         gid = g["id"]
         for w in (card, strip, body, name, sub, bar):
             w.bind("<Button-1>", lambda e, i=gid: self.select_goal(i))
@@ -1150,7 +1279,7 @@ class App:
         for w in self.log_frame.winfo_children():
             w.destroy()
         g = self.goal
-        entries = list(reversed(g["log"][-6:])) if g else []
+        entries = list(reversed(g["log"][-3:])) if g else []
         if not entries:
             tk.Label(self.log_frame, text="Aucun mouvement pour l'instant.", bg=PANEL, fg=MUTED,
                      font=self.f(10)).pack(anchor="w", pady=4)
@@ -1167,17 +1296,53 @@ class App:
                 extra += "  ·  " + e["note"][:22]
             tk.Label(row, text="   " + extra, bg=PANEL, fg=MUTED, font=self.f(10)).pack(side="left")
 
+    def open_history(self):
+        g = self.goal
+        if not g:
+            return
+        win = tk.Toplevel(self.root)
+        win.configure(bg=PANEL)
+        win.title("Historique de l’épargne")
+        win.geometry("500x440")
+        win.minsize(420, 320)
+        win.transient(self.root)
+        body = tk.Frame(win, bg=PANEL, padx=22, pady=20)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text="Historique de l’épargne", bg=PANEL, fg=TEXT,
+                 font=self.f(16, True)).pack(anchor="w")
+        tk.Label(body, text=g.get("name") or "Sans nom", bg=PANEL, fg=MUTED,
+                 font=self.f(10)).pack(anchor="w", pady=(4, 12))
+        content = tk.Frame(body, bg=BORDER, padx=1, pady=1)
+        content.pack(fill="both", expand=True)
+        text = tk.Text(content, bg=INPUT, fg=TEXT, insertbackground=ACCENT, relief="flat",
+                       font=self.f(10), wrap="word", padx=12, pady=10, state="normal")
+        scrollbar = tk.Scrollbar(content, command=text.yview, relief="flat", bd=0)
+        text.configure(yscrollcommand=scrollbar.set)
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        if g["log"]:
+            for entry in reversed(g["log"]):
+                stamp = parse_dt(entry.get("ts"))
+                when = stamp.strftime("%d/%m/%Y à %H:%M") if stamp else "Date inconnue"
+                amount = entry.get("amount", 0)
+                sign = "+" if amount > 0 else "−"
+                note = f"\n   {entry['note']}" if entry.get("note") else ""
+                text.insert("end", f"{when}\n   {sign} {fmt_eur(abs(amount))}{note}\n\n")
+        else:
+            text.insert("end", "Aucun mouvement enregistré pour cet objectif.")
+        text.configure(state="disabled")
+
     # ---- dessin : bandeau principal ---------------------------------------
     def draw_hero(self):
         c = self.hero
         c.delete("all")
         w = max(c.winfo_width(), 700)
-        h = 250
+        h = 220
         rrect(c, 1, 1, w - 1, h - 1, 24, fill=PANEL, outline=BORDER)
         g = self.goal
         if not g:
             return
-        cx, cy, R = 135, 125, 88
+        cx, cy, R = 112, 110, 74
         c.create_oval(cx - R, cy - R, cx + R, cy + R, outline=PANEL2, width=18)
 
         price, saved, pct, rem = metrics(g)
@@ -1198,21 +1363,21 @@ class App:
             ("IL MANQUE", rem_txt, low_txt, MUTED),
             ("DATE ESTIMÉE", est_val, est_sub, MUTED),
         ]
-        x0, x1 = 290, w - 26
+        x0, x1 = 218, w - 24
         tw = (x1 - x0 - 14) / 2
         for i, (label, value, sub, col) in enumerate(tiles):
             tx = x0 + (i % 2) * (tw + 14)
-            ty = 22 + (i // 2) * 112
-            rrect(c, tx, ty, tx + tw, ty + 104, 18, fill=PANEL2, outline=PANEL2)
-            c.create_text(tx + 20, ty + 24, text=label, anchor="w", fill=MUTED, font=self.f(8, True))
-            c.create_text(tx + 20, ty + 54, text=value, anchor="w", fill=TEXT, font=self.f(18, True))
-            c.create_text(tx + 20, ty + 84, text=sub, anchor="w", fill=col, font=self.f(9))
+            ty = 14 + (i // 2) * 98
+            rrect(c, tx, ty, tx + tw, ty + 88, 16, fill=PANEL2, outline=PANEL2)
+            c.create_text(tx + 18, ty + 20, text=label, anchor="w", fill=MUTED, font=self.f(8, True))
+            c.create_text(tx + 18, ty + 45, text=value, anchor="w", fill=TEXT, font=self.f(16, True))
+            c.create_text(tx + 18, ty + 69, text=sub, anchor="w", fill=col, font=self.f(8))
         self.draw_ring(self.ring_val)
 
     def draw_ring(self, val):
         c = self.hero
         c.delete("ring")
-        cx, cy, R = 135, 125, 88
+        cx, cy, R = 112, 110, 74
         total = val * 3.6
         reached = val >= 99.95
         c1, c2 = (GOLD, ACCENT) if reached else (ACCENT2, ACCENT)
@@ -1230,9 +1395,9 @@ class App:
                 th = math.radians(90 - ang)
                 px, py = cx + R * math.cos(th), cy - R * math.sin(th)
                 c.create_oval(px - 9, py - 9, px + 9, py + 9, fill=col, outline=col, tags="ring")
-        c.create_text(cx, cy - 10, text=f"{val:.0f} %", fill=GOLD if reached else TEXT,
-                      font=self.f(32, True), tags="ring")
-        c.create_text(cx, cy + 28, text="de l'objectif", fill=MUTED, font=self.f(10), tags="ring")
+        c.create_text(cx, cy - 8, text=f"{val:.0f} %", fill=GOLD if reached else TEXT,
+                      font=self.f(27, True), tags="ring")
+        c.create_text(cx, cy + 23, text="de l'objectif", fill=MUTED, font=self.f(9), tags="ring")
 
     def animate_ring(self, target):
         target = max(0.0, min(100.0, target))
@@ -1254,7 +1419,7 @@ class App:
 
     def start_confetti(self):
         c = self.hero
-        cx, cy = 135, 125
+        cx, cy = 112, 110
         colors = [ACCENT, ACCENT2, GOLD, BAD, TEXT]
         parts = []
         for _ in range(90):
